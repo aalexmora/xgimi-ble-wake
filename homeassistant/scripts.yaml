@@ -1,0 +1,118 @@
+# Скрипты Home Assistant для XGIMI (Android 8 / GMUI).
+# Замените сущности на свои:
+#   media_player.xgimi_adb   — проектор из интеграции «Android Debug Bridge»
+#   media_player.xgimi_tv    — плеер проектора в Music Assistant (Snapcast-клиент)
+#   button.xgimi_wake_projector_wake — кнопка ESP32 из этого репозитория
+# Радио по умолчанию — замените на своё.
+
+xgimi_on:
+  alias: "Проектор: включить"
+  icon: mdi:projector
+  mode: single
+  sequence:
+    - repeat:
+        while:
+          - condition: state
+            entity_id: media_player.xgimi_adb
+            state: unavailable
+          - condition: template
+            value_template: "{{ repeat.index <= 3 }}"
+        sequence:
+          - action: button.press
+            target: { entity_id: button.xgimi_wake_projector_wake }
+          - wait_template: "{{ not is_state('media_player.xgimi_adb','unavailable') }}"
+            timeout: "00:00:45"
+            continue_on_timeout: true
+    - delay: "00:00:05"
+
+xgimi_off:
+  alias: "Проектор: выключить"
+  icon: mdi:projector-off
+  mode: single
+  sequence:
+    - condition: template
+      value_template: "{{ not is_state('media_player.xgimi_adb','unavailable') }}"
+    # KEYCODE_POWER = долгое нажатие питания = выключение (ожидание)
+    - action: androidtv.adb_command
+      target: { entity_id: media_player.xgimi_adb }
+      data: { command: input keyevent KEYCODE_POWER }
+
+xgimi_screen_off:
+  alias: "Проектор: погасить экран"
+  icon: mdi:monitor-off
+  mode: single
+  sequence:
+    - condition: template
+      value_template: "{{ not is_state('media_player.xgimi_adb','unavailable') }}"
+    # KPPOWER = короткое нажатие питания → меню (фокус на «Выключить»),
+    # влево-влево = «Погасить», OK. Только если лампа горит.
+    - action: androidtv.adb_command
+      target: { entity_id: media_player.xgimi_adb }
+      data:
+        command: >-
+          [ "$(getprop xgimi.led.on)" = "true" ] && { input keyevent KEYCODE_KPPOWER; sleep 1.5;
+          input keyevent 21; sleep 0.3; input keyevent 21; sleep 0.3; input keyevent 23; }; true
+
+xgimi_screen_on:
+  alias: "Проектор: вернуть экран"
+  icon: mdi:monitor
+  mode: single
+  sequence:
+    - condition: template
+      value_template: "{{ not is_state('media_player.xgimi_adb','unavailable') }}"
+    - action: androidtv.adb_command
+      target: { entity_id: media_player.xgimi_adb }
+      data:
+        command: '[ "$(getprop xgimi.led.on)" = "false" ] && input keyevent KEYCODE_KPPOWER; true'
+
+xgimi_snapclient:
+  alias: "Проектор: запустить Snapclient"
+  icon: mdi:speaker-wireless
+  mode: single
+  sequence:
+    - action: script.xgimi_on
+    - action: androidtv.adb_command
+      target: { entity_id: media_player.xgimi_adb }
+      data:
+        command: >-
+          am start -n de.badaix.snapcast/.MainActivity; sleep 2;
+          am broadcast -a de.badaix.snapcast.START_SERVICE -n de.badaix.snapcast/.BroadcastReceiver
+    - wait_template: "{{ not is_state('media_player.xgimi_tv','unavailable') }}"
+      timeout: "00:00:30"
+      continue_on_timeout: true
+
+xgimi_speaker_mode:
+  alias: "Проектор: режим колонки"
+  icon: mdi:speaker
+  mode: single
+  sequence:
+    - action: script.xgimi_snapclient
+    - delay: "00:00:03"
+    - action: script.xgimi_screen_off
+
+xgimi_play_music:
+  alias: "Проектор: включить музыку"
+  icon: mdi:music
+  mode: single
+  fields:
+    media_id:
+      name: Что играть
+      description: Станция/плейлист Music Assistant. Пусто — радио по умолчанию.
+      selector: { text: {} }
+  sequence:
+    - if:
+        - condition: or
+          conditions:
+            - condition: state
+              entity_id: media_player.xgimi_adb
+              state: unavailable
+            - condition: state
+              entity_id: media_player.xgimi_tv
+              state: unavailable
+      then:
+        - action: script.xgimi_speaker_mode
+    - action: music_assistant.play_media
+      target: { entity_id: media_player.xgimi_tv }
+      data:
+        media_id: "{{ media_id if media_id is defined and media_id | length > 0 else 'http://strm112.1.fm/blues_mobile_mp3' }}"
+        media_type: radio

@@ -1,0 +1,22 @@
+# Пример: режим колонки по приезду и выключение по отъезду.
+# input_boolean.at_home — ваш переключатель «Я дома / на даче».
+- id: xgimi_arrive
+  alias: "Проектор: приезд → режим колонки"
+  triggers:
+    - trigger: state
+      entity_id: input_boolean.at_home
+      to: "on"
+  actions:
+    - action: script.xgimi_speaker_mode
+
+- id: xgimi_leave
+  alias: "Проектор: отъезд → выключить"
+  triggers:
+    - trigger: state
+      entity_id: input_boolean.at_home
+      to: "off"
+  actions:
+    - action: media_player.media_stop
+      target: { entity_id: media_player.xgimi_tv }
+      continue_on_error: true
+    - action: script.xgimi_off

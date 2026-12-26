@@ -1,0 +1,62 @@
+# ESP32 (с Bluetooth LE) — включение проектора XGIMI по BLE, как родной пульт.
+# Проверено на XGIMI H3 и ESP32-C3 SuperMini, ESPHome 2025.x.
+substitutions:
+  name: xgimi-wake
+  friendly_name: XGIMI Wake
+  # Bluetooth MAC проектора в ОБРАТНОМ порядке байт.
+  # Посчитать: python3 tools/xgimi_token.py AA:BB:CC:DD:EE:FF
+  mac_reversed: "0x00, 0x00, 0x00, 0x00, 0x00, 0x00"
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+
+esp32:
+  board: esp32-c3-devkitm-1   # своя плата: esp32dev, esp32-s3-devkitc-1, ...
+  framework:
+    type: esp-idf
+
+logger:
+api:
+  encryption:
+    key: !secret api_encryption_key
+ota:
+  - platform: esphome
+
+# Wi‑Fi задаётся после прошивки: через web.esphome.io (Improv)
+# или точку доступа "XGIMI-Wake Setup". Можно указать ssid/password через !secret.
+wifi:
+  ap:
+    ssid: "XGIMI-Wake Setup"
+captive_portal:
+improv_serial:
+
+esp32_ble:
+  id: ble
+esp32_ble_server:
+
+script:
+  - id: xgimi_wake
+    mode: single
+    then:
+      - lambda: id(ble).advertising_start();
+      - repeat:
+          count: 3
+          then:
+            - lambda: |-
+                std::vector<uint8_t> data = {0x46, 0x00, 0x2E, ${mac_reversed},
+                  0xFF, 0xFF, 0xFF, 0x30, 0x43, 0x52, 0x4B, 0x54, 0x4D};
+                id(ble).advertising_set_manufacturer_data(data);
+            - delay: 1s
+            - lambda: |-
+                std::vector<uint8_t> data = {0x46, 0x00};
+                id(ble).advertising_set_manufacturer_data(data);
+            - delay: 1s
+      - lambda: esp_ble_gap_stop_advertising();
+
+button:
+  - platform: template
+    name: "Projector Wake"
+    icon: mdi:projector
+    on_press:
+      - script.execute: xgimi_wake

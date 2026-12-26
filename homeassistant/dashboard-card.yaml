@@ -1,0 +1,46 @@
+# Карточка «Проектор-колонка» (нужна custom:button-card из HACS).
+# Нажатие — режим колонки + музыка, удержание — выключить, внизу — статус ESP.
+type: custom:button-card
+entity: media_player.xgimi_tv
+name: Проектор-колонка
+icon: mdi:projector
+show_state: false
+triggers_update:
+  - media_player.xgimi_adb
+  - button.xgimi_wake_projector_wake
+  - script.xgimi_play_music
+tap_action:
+  action: perform-action
+  perform_action: script.xgimi_play_music
+hold_action:
+  action: perform-action
+  perform_action: script.xgimi_off
+  confirmation:
+    text: Выключить проектор?
+custom_fields:
+  status: |
+    [[[
+      const s = id => states[id] ? states[id].state : 'unavailable';
+      if (s('script.xgimi_play_music') === 'on') return 'Запускаю…';
+      if (entity.state === 'playing') return '▶ ' + (entity.attributes.media_title || 'Играет');
+      if (s('media_player.xgimi_adb') !== 'unavailable') return 'Включён';
+      return 'Выключен';
+    ]]]
+  esp: |
+    [[[
+      const st = states['button.xgimi_wake_projector_wake'] ? states['button.xgimi_wake_projector_wake'].state : 'unavailable';
+      return st === 'unavailable'
+        ? '<span style="color:var(--error-color)">● ESP не в сети</span>'
+        : '<span style="color:var(--success-color)">● ESP в сети</span>';
+    ]]]
+styles:
+  grid:
+    - grid-template-areas: '"i n" "i status" "i esp"'
+    - grid-template-columns: 64px 1fr
+  icon:
+    - width: 44px
+    - color: "[[[ return entity.state === 'playing' ? 'var(--success-color)' : 'var(--disabled-text-color)'; ]]]"
+  name: [ {justify-self: start}, {font-weight: 600} ]
+  custom_fields:
+    status: [ {justify-self: start}, {font-size: 14px} ]
+    esp: [ {justify-self: start}, {font-size: 12px} ]
